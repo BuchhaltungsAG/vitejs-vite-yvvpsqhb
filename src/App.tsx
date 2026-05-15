@@ -62,9 +62,9 @@ const INIT = {
       icon: '📚',
       gmbShare: 30,
       tiers: [
-        { size: 'Small', seats: 15, churnPct: 8, newPerMonth: 2.0 },
-        { size: 'Medium', seats: 60, churnPct: 5, newPerMonth: 0.8 },
-        { size: 'Large', seats: 200, churnPct: 3, newPerMonth: 0.2 },
+        { size: 'Small', seats: 15, churnPct: 8, wachstumPct: 5, newPerMonth: 2.0 },
+        { size: 'Medium', seats: 60, churnPct: 5, wachstumPct: 5, newPerMonth: 0.8 },
+        { size: 'Large', seats: 200, churnPct: 3, wachstumPct: 5, newPerMonth: 0.2 },
       ],
     },
     {
@@ -75,9 +75,9 @@ const INIT = {
       icon: '📋',
       gmbShare: 35,
       tiers: [
-        { size: 'Small', seats: 20, churnPct: 4, newPerMonth: 0.9 },
-        { size: 'Medium', seats: 80, churnPct: 2, newPerMonth: 0.3 },
-        { size: 'Large', seats: 300, churnPct: 1, newPerMonth: 0.08 },
+        { size: 'Small', seats: 20, churnPct: 4, wachstumPct: 5, newPerMonth: 0.9 },
+        { size: 'Medium', seats: 80, churnPct: 2, wachstumPct: 5, newPerMonth: 0.3 },
+        { size: 'Large', seats: 300, churnPct: 1, wachstumPct: 5, newPerMonth: 0.08 },
       ],
     },
   ],
@@ -254,7 +254,7 @@ const TierRow = ({ tier, color, seatPrice, gmbShare, onChange }: any) => {
         </div>
       </div>
       <div
-        style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}
+        style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}
       >
         {[
           {
@@ -276,6 +276,14 @@ const TierRow = ({ tier, color, seatPrice, gmbShare, onChange }: any) => {
           {
             key: 'churnPct',
             label: 'Churn %/Jahr',
+            min: 0,
+            max: 30,
+            step: 0.5,
+            disp: (v: number) => `${v}%`,
+          },
+          {
+            key: 'wachstumPct',
+            label: 'Wachstum %/Jahr',
             min: 0,
             max: 30,
             step: 0.5,
@@ -332,6 +340,32 @@ const TierRow = ({ tier, color, seatPrice, gmbShare, onChange }: any) => {
   );
 };
 
+function berechneSeats({
+  monat,
+  start,
+  neukunden,
+  seats_per_kunde,
+  wachstum,
+  churn,
+  seats_prev,
+}: {
+  monat: number;
+  start: number;
+  neukunden: number;
+  seats_per_kunde: number;
+  wachstum: number;
+  churn: number;
+  seats_prev: number;
+}): number {
+  if (monat === 1) {
+    return start + neukunden * seats_per_kunde;
+  }
+  return (
+    seats_prev * (1 + wachstum / 12) * (1 - churn / 12) +
+    neukunden * seats_per_kunde
+  );
+}
+
 export default function App() {
   const [seatPrice, setSeatPrice] = useState(INIT.seatPrice);
   const [years, setYears] = useState(INIT.years);
@@ -360,7 +394,7 @@ export default function App() {
 
   const { chartData, yearData, lastMonth, runwayMonth } = useMemo(() => {
     const months = years * 12;
-    const counts = segs.map((s) => s.tiers.map(() => ({ frac: 0, whole: 0 })));
+    const seatsPrev = segs.map((s) => s.tiers.map(() => 0));
     const rows: any[] = [];
     let cumEbit = 0;
     for (let i = 0; i < months; i++) {
@@ -372,13 +406,16 @@ export default function App() {
         snSeats = 0;
       segs.forEach((seg, si) => {
         seg.tiers.forEach((tier, ti) => {
-          const c = counts[si][ti];
-          c.frac += tier.newPerMonth;
-          const gained = Math.floor(c.frac);
-          c.frac -= gained;
-          c.whole += gained;
-          c.whole = Math.max(0, c.whole - c.whole * (tier.churnPct / 100 / 12));
-          const seats = c.whole * tier.seats;
+          const seats = berechneSeats({
+            monat: i + 1,
+            start: 0,
+            neukunden: tier.newPerMonth,
+            seats_per_kunde: tier.seats,
+            wachstum: tier.wachstumPct / 100,
+            churn: tier.churnPct / 100,
+            seats_prev: seatsPrev[si][ti],
+          });
+          seatsPrev[si][ti] = seats;
           const monthlyRev = (seats * seatPrice * (seg.gmbShare / 100)) / 12;
           if (si === 0) {
             spRev += monthlyRev;
